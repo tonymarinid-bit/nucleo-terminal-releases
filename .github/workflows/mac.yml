@@ -151,10 +151,24 @@ jobs:
           screencapture -x /tmp/tela.png
           vivo && echo "continua aberto: sim" || { echo "FALHOU: o app fechou sozinho"; exit 1; }
 
+      # Como chega para quem baixa: com a marca de internet o macOS barra, e o comando do guia libera.
+      - name: Bloqueio da Apple e liberação
+        run: |
+          vivo() { ps -axo comm= | grep -q "^/Applications/N.*Terminal.app/Contents/MacOS/"; }
+          pkill -f "Terminal.app/Contents/MacOS/N" || true; sleep 3
+          xattr -r -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$APP"
+          (open "$APP" >/dev/null 2>&1 &); sleep 12; screencapture -x /tmp/tela-bloqueio.png
+          vivo && echo "com a marca de internet: abriu ou esperando o aviso" || echo "com a marca de internet: barrado"
+          killall CoreServicesUIAgent 2>/dev/null || true; pkill -f "Terminal.app/Contents/MacOS/N" || true; sleep 2
+          xattr -dr com.apple.quarantine "$APP"
+          rm -f /tmp/fumaca2.json; open --env NUCLEO_FUMACA=/tmp/fumaca2.json "$APP"
+          for i in $(seq 1 30); do [ -s /tmp/fumaca2.json ] && break; sleep 1; done
+          grep -q '"ok": true' /tmp/fumaca2.json && vivo && echo "depois do xattr: abre e roda comando" || { echo "FALHOU depois do xattr"; exit 1; }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: tela-${{ matrix.arq }}
-          path: /tmp/tela.png
+          path: /tmp/tela*.png
           if-no-files-found: ignore
           retention-days: 3
