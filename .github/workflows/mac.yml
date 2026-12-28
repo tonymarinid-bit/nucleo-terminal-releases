@@ -70,7 +70,7 @@ jobs:
             fi
             # Só o .zip pelo electron-builder (é o que a atualização automática usa). O .dmg dele
             # (dmgbuild) quebra nas máquinas Mac novas: 'I' format requires 0 <= number <= 4294967295.
-            npx electron-builder --mac zip --arm64 --x64 --publish never $EXTRA
+            npx electron-builder --config scripts/electron-builder-mac.cjs --mac zip --arm64 --x64 --publish never $EXTRA
             # .dmg com a ferramenta do próprio macOS: o app e um atalho para Aplicativos.
             VERSAO_APP=$(node -p "require('./package.json').version")
             for par in "mac-arm64:arm64" "mac:x64"; do
@@ -110,4 +110,51 @@ jobs:
             codigo/dist/*.blockmap
             codigo/dist/latest-mac.yml
           if-no-files-found: error
+          retention-days: 3
+
+  # Prova num Mac de verdade: instala pelo .dmg, abre como a pessoa abre e roda um comando num
+  # terminal do app (NUCLEO_FUMACA, em src/main/fumaca.ts do código). Sem isto uma versão que fecha
+  # sozinha ao abrir passava como boa (0.1.3 e 0.1.4). Só imprime o resultado, nunca código.
+  provar:
+    needs: mac
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { maquina: macos-15-intel, arq: x64 }
+          - { maquina: macos-15, arq: arm64 }
+    name: provar ${{ matrix.arq }}
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: nucleo-terminal-mac, path: baixado }
+
+      - name: Instalar pelo .dmg e conferir a assinatura
+        run: |
+          sw_vers -productVersion; uname -m
+          hdiutil attach -nobrowse -mountpoint /tmp/nt baixado/*-${{ matrix.arq }}.dmg >/dev/null
+          cp -R /tmp/nt/*.app /Applications/ && hdiutil detach /tmp/nt >/dev/null
+          APP=$(ls -d /Applications/N*Terminal.app); echo "APP=$APP" >> "$GITHUB_ENV"
+          codesign --verify --deep --strict "$APP" && echo "assinatura: inteira"
+          # Para o teste do PATH: o claude instalado pelo npm precisa ser achado por um app aberto pelo Finder.
+          npm install -g @anthropic-ai/claude-code >/dev/null 2>&1; command -v claude || true
+
+      - name: Abrir, rodar um comando e continuar aberto
+        run: |
+          vivo() { ps -axo comm= | grep -q "^/Applications/N.*Terminal.app/Contents/MacOS/"; }
+          open --env NUCLEO_FUMACA=/tmp/fumaca.json "$APP"
+          for i in $(seq 1 45); do [ -s /tmp/fumaca.json ] && break; sleep 1; done
+          [ -s /tmp/fumaca.json ] || { echo "FALHOU: o app não respondeu"; vivo && echo "(processo aberto)" || echo "(processo fechou sozinho)"; screencapture -x /tmp/tela.png; exit 1; }
+          python3 -c "import json; r=json.load(open('/tmp/fumaca.json')); print({k:r.get(k) for k in ('versao','sistema','arquitetura','ok','terminal','interfaceNaTela','claude','erro')}); exit(0 if r.get('ok') else 1)"
+          sleep 20
+          screencapture -x /tmp/tela.png
+          vivo && echo "continua aberto: sim" || { echo "FALHOU: o app fechou sozinho"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tela-${{ matrix.arq }}
+          path: /tmp/tela.png
+          if-no-files-found: ignore
           retention-days: 3
