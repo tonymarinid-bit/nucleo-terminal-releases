@@ -19,7 +19,7 @@ jobs:
   mac:
     # Máquina Mac Intel: a fila das Apple Silicon do GitHub chegou a não atender (24/11/2026).
     # O app sai para os dois processadores do mesmo jeito.
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - name: Conferir o pedido
@@ -121,7 +121,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { maquina: macos-15-intel, arq: x64 }
+          - { maquina: macos-26-intel, arq: x64 }
           - { maquina: macos-15, arq: arm64 }
     name: provar ${{ matrix.arq }}
     runs-on: ${{ matrix.maquina }}
